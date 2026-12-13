@@ -1,0 +1,48 @@
+{
+  "name": "magpie-deveco",
+  "version": "0.1.0",
+  "description": "magpie provider plugin: Huawei DevEco Code (GLM) — direct to upstream, no local proxy",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./server": "./index.mjs"
+  },
+  "files": [
+    "index.mjs",
+    "lib/",
+    "test/",
+    "icon.svg",
+    "README.md",
+    "MAGPIE-MIGRATION.md"
+  ],
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "magpie",
+    "deveco",
+    "glm",
+    "provider"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/liudengxing/magpie-deveco.git"
+  },
+  "homepage": "https://github.com/liudengxing/magpie-deveco#readme",
+  "bugs": {
+    "url": "https://github.com/liudengxing/magpie-deveco/issues"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "magpie": {
+    "name": "DevEco Code",
+    "summary": {
+      "en": "Huawei DevEco Code (GLM) provider for magpie — direct to upstream, no local proxy.",
+      "zh": "华为 DevEco Code（GLM）的 magpie 供应商插件，直连上游、无本地代理。"
+    },
+    "icon": "icon.svg",
+    "maxConcurrency": 1
+  }
+}
