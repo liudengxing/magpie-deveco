@@ -1,6 +1,6 @@
 {
   "name": "magpie-deveco",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "将本机登录的 DevEco Code 模型（DeepSeek V4.1、GLM-5.3）接入 magpie：直连上游、无需本地代理，掉线自愈，状态页每次刷新读取运行状态、登录有效期与模型清单，支持文字与图片输入。",
   "type": "module",
   "main": "./index.mjs",

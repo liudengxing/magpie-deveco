@@ -5,16 +5,17 @@
 //
 //   config(cfg)        声明 `deveco` 供应商，api 指向上游 DEVECO_API_BASE
 //                      （不是本地代理）；模型清单来自磁盘快照/默认，冷启动可用。
-//   auth               provider id = "deveco"；methods 为华为 OAuth；loader 返回
-//                      指向 createAuthedFetch 的 fetch，由它注入 Bearer + DevEco 私有头。
+//   auth               provider id = "deveco"；methods 为华为 OAuth + JWT 导入；
+//                      loader 返回指向 createAuthedFetch 的 fetch；usage 展示额度。
 //   provider.models    每账号调用一次，用 access token 动态拉取模型清单；
 //                      失败时原样返回 provider.models（magpie 约定：回落默认）。
 //
 // 关键差异（相对 vendor opencode-deveco）：
 //   - 不再 startProxy()、不再指向 127.0.0.1:17128，直连上游。
-//   - fetch 默认用宿主 fetch（Bun 原生 fetch，受 magpie per-provider 代理管辖）；
-//     需要企业 HTTP(S)_PROXY 时可设 DEVECO_USE_ENV_FETCH=1 切回 vendor 的 envFetch。
+//   - fetch 默认用宿主 fetch；DEVECO_USE_ENV_FETCH=1 时切回 vendor 的 envFetch。
 //   - 会话亲和优先用 magpie chat.headers 注入的 input.sessionID。
+//   - 新增：auth.usage 额度面板、OverLimitRequestBody 溢出重写、JWT 手动导入、
+//     欧洲时区 451 拦截。视觉降级清历史旧图沿用 vendor vision-routing。
 //
 // 只导出一个函数：magpie 会把入口模块导出的**每一个函数**都当插件调用。
 import {
@@ -24,11 +25,19 @@ import {
   PROVIDER_ID,
   log,
 } from "./lib/vendor/config.js";
-import { createLoginService } from "./lib/vendor/auth-login.js";
+import { createLoginService, parseJwt } from "./lib/vendor/auth-login.js";
 import { JsonTokenStore } from "./lib/vendor/token-store.js";
 import { getDevecoProviderConfig, resetModelCache } from "./lib/vendor/models.js";
 import { envFetch } from "./lib/vendor/env-fetch.js";
+import { exposedModelId, mergeModels } from "./lib/vendor/model-ids.mjs";
 import { createAuthedFetch } from "./lib/fetch.mjs";
+import { queryUsage } from "./lib/usage.mjs";
+import {
+  isEuropeanTimezone,
+  localTimezone,
+  mainlandOnlyResponse,
+  REAL_NAME_REQUIRED,
+} from "./lib/region.mjs";
 
 // 共享单例：token 文件 + 登录服务。
 const tokenStore = new JsonTokenStore();
@@ -42,9 +51,6 @@ function pickFetch() {
     ? globalThis.fetch.bind(globalThis)
     : envFetch;
 }
-
-// 把默认模型清单改名到对外 id（GLM-5.3 → GLM-5.3-DevEco）。
-import { exposedModelId, mergeModels } from "./lib/vendor/model-ids.mjs";
 
 /**
  * config 钩子：声明 `deveco` 供应商。api 直指上游（路线 B 的核心区别）。
@@ -69,7 +75,6 @@ function applyConfig(cfg) {
         models: { ...catalog },
       };
     } else if (typeof existing === "object") {
-      // 保留用户自己的字段（baseURL/api/options…），只合并/补齐模型清单。
       const userModels =
         existing.models && typeof existing.models === "object"
           ? Object.fromEntries(
@@ -77,12 +82,43 @@ function applyConfig(cfg) {
             )
           : existing.models;
       existing.models = mergeModels({ ...catalog }, userModels);
-      // 若用户没有显式指定 api，补上上游地址（不要让它停在旧的本地代理地址）。
       if (!existing.api && !existing.options?.baseURL) existing.api = DEVECO_API_BASE;
     }
   } catch (err) {
     log.error("config hook failed", { error: String(err) });
   }
+}
+
+/** 从登录结果构造 magpie 的 oauth success 对象。 */
+function toSuccess(userInfo) {
+  return {
+    type: "success",
+    provider: PROVIDER_ID,
+    access: userInfo?.accessToken || "",
+    refresh: userInfo?.refreshToken || userInfo?.jwtToken || "",
+    expires: Date.now() + ACCESS_TOKEN_EXPIRES_MS,
+    ...(userInfo?.userName ? { accountId: userInfo.userName } : {}),
+    ...(userInfo?.userId ? { uid: String(userInfo.userId) } : {}),
+    ...(userInfo?.userName
+      ? { metadata: { email: userInfo.userName, userName: userInfo.userName } }
+      : {}),
+  };
+}
+
+/** 从用户粘贴的文本里提取 JWT（支持纯 token 或 {jwtToken:...} 的 JSON）。 */
+function extractJwt(raw) {
+  const t = String(raw ?? "").trim();
+  if (!t) return "";
+  if (t.startsWith("{")) {
+    try {
+      const p = JSON.parse(t);
+      const c = p?.jwtToken ?? p?.jwt ?? p?.refresh ?? "";
+      if (typeof c === "string") return c.trim();
+    } catch {
+      /* fall through */
+    }
+  }
+  return t;
 }
 
 /**
@@ -105,11 +141,34 @@ export async function DevEcoProvider(input) {
     }
   };
 
+  // 用登录服务拿 JWT 的账号信息（含 region / 实名检查）。
+  const userInfoFromJwt = async (jwt) => {
+    if (typeof loginService.getUserInfoFromJwt === "function") {
+      return loginService.getUserInfoFromJwt(jwt);
+    }
+    // 兜底：仅解析 payload，不含 accessToken（需 refresh 才能拿到）。
+    parseJwt(jwt);
+    throw new Error("当前登录服务不支持 JWT 导入");
+  };
+
+  const authedFetch = createAuthedFetch({
+    getAuth: async () => {
+      // authed fetch 的 getAuth 由下面的 loader 注入；这里是占位，运行时不走这。
+      return null;
+    },
+    persistAuth,
+    refresh: (jwt) => loginService.refreshToken(jwt),
+    loadJwt: () => tokenStore.load(),
+    fetchImpl,
+    baseUrl: DEVECO_API_BASE,
+  });
+
   return {
     config: async (cfg) => applyConfig(cfg),
 
     auth: {
       provider: PROVIDER_ID,
+      refreshLead: 5 * 60 * 1000,
       async loader(getAuth) {
         const info = await getAuth();
         if (!info) return {};
@@ -125,6 +184,33 @@ export async function DevEcoProvider(input) {
             fetchImpl,
             baseUrl: DEVECO_API_BASE,
           }),
+        };
+      },
+      // ____ 用量：积分余额 / 时周月额度（magpie auth.usage 钩子）____
+      async usage(getAuth) {
+        const auth = await getAuth();
+        const token = auth?.access ?? auth?.accessToken ?? "";
+        if (!token) return { windows: [], error: "请先登录华为 DevEco 账号" };
+        try {
+          const value = await queryUsage(fetchImpl, token);
+          return { ...value, ...(auth?.metadata?.userName ? { user: auth.metadata.userName } : {}) };
+        } catch (err) {
+          return {
+            error: err?.message ?? String(err),
+            windows: [],
+            signIn: err?.signIn === "expired" ? "expired" : "kept",
+          };
+        }
+      },
+      // ____ 登录后续期（magpie auth.refresh 钩子）____
+      async refresh(stored) {
+        if (!stored?.refresh) return undefined;
+        const next = await loginService.refreshToken(stored.refresh);
+        if (!next?.accessToken) return undefined;
+        return {
+          access: next.accessToken,
+          refresh: next.refreshToken || stored.refresh,
+          expires: Date.now() + ACCESS_TOKEN_EXPIRES_MS,
         };
       },
       methods: [
@@ -147,15 +233,45 @@ export async function DevEcoProvider(input) {
                       : result.error || "Login failed",
                   };
                 }
-                return {
-                  type: "success",
-                  provider: PROVIDER_ID,
-                  access: result.userInfo?.accessToken || "",
-                  refresh: result.userInfo?.refreshToken || "",
-                  expires: Date.now() + ACCESS_TOKEN_EXPIRES_MS,
-                };
+                return toSuccess(result.userInfo);
               },
             };
+          },
+        },
+        {
+          // 无头/远程环境：直接粘贴 JWT Token（或 JWT.json 内容）。
+          type: "api",
+          label: "导入 JWT Token（无头/手动）",
+          prompts: [
+            {
+              type: "password",
+              key: "jwtToken",
+              message: "DevEco JWT Token（或 JWT.json 内容）",
+              placeholder: "eyJ…",
+              validate: (v) => {
+                const jwt = extractJwt(v);
+                return jwt.split(".").length === 3
+                  ? undefined
+                  : "请填写有效的 JWT Token（三段以 . 分隔，或包含 jwtToken 的 JSON）";
+              },
+            },
+          ],
+          async authorize(inputs) {
+            try {
+              resetModelCache();
+              const jwt = extractJwt(inputs?.jwtToken);
+              if (jwt.split(".").length !== 3) {
+                return { type: "failed", error: "无效的 JWT Token 格式" };
+              }
+              const userInfo = await userInfoFromJwt(jwt);
+              if (!userInfo?.isRealName) {
+                return { type: "failed", error: REAL_NAME_REQUIRED };
+              }
+              await tokenStore.save(jwt);
+              return toSuccess(userInfo);
+            } catch (err) {
+              return { type: "failed", error: err?.message ?? String(err) };
+            }
           },
         },
       ],

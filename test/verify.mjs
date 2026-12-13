@@ -109,5 +109,46 @@ const f3 = createAuthedFetch({
 const r3 = await f3("https://x/y", { method: "POST", body: "{}" });
 ok("登出→透传 200", r3.status === 200);
 
+// ---- 7. 新增：上下文溢出报错重写 ----
+const { rewriteContextOverflowBody, rewriteContextOverflowSseLine, isContextOverflowPayload } =
+  await import(pathToFileURL(path.join(ROOT, "lib/overflow.mjs")).href);
+ok("溢出 payload 识别", isContextOverflowPayload('{"code":"OverLimitRequestBody"}'));
+ok("非溢出不误判", !isContextOverflowPayload('{"ok":true,"text":"hi"}'));
+const ovBody = rewriteContextOverflowBody(
+  '{"error":{"message":"OverLimitRequestBody: too long"}}',
+);
+ok("body 重写为 context_length_exceeded", !!ovBody && ovBody.includes("context_length_exceeded"));
+const ovLine = rewriteContextOverflowSseLine(
+  'data: {"error":{"message":"OverLimitRequestBody exceeds"}}',
+);
+ok("sse 行重写", ovLine.includes("context_length_exceeded"));
+ok("正常 sse 行不动", rewriteContextOverflowSseLine('data: {"choices":[]}') === 'data: {"choices":[]}');
+
+// ---- 8. 新增：欧洲时区 451 拦截 ----
+const regMod = await import(pathToFileURL(path.join(ROOT, "lib/region.mjs")).href);
+ok("Europe/Berlin 判为欧时区", regMod.isEuropeanTimezone("Europe/Berlin"));
+ok("Asia/Shanghai 非欧时区", !regMod.isEuropeanTimezone("Asia/Shanghai"));
+// 模拟欧洲时区：临时设 TZ 后 fetch 返回 451
+const fEu = createAuthedFetch({
+  getAuth: async () => null,
+  persistAuth: async () => {},
+  refresh: async () => null,
+  loadJwt: async () => null,
+  fetchImpl: async () => new Response("should not reach"),
+  baseUrl: "x",
+});
+const origTZ = process.env.TZ;
+process.env.TZ = "Europe/Berlin";
+const rEu = await fEu("https://x/y", { method: "POST", body: "{}" });
+if (origTZ === undefined) delete process.env.TZ; else process.env.TZ = origTZ;
+ok("欧洲时区→451", rEu.status === 451);
+
+// ---- 9. 新增：usage 钩子（mock 积分查询）----
+const inst2 = await fn({ client: { auth: { set: async () => {} } } });
+ok("auth.usage 是函数", typeof inst2.auth.usage === "function");
+ok("auth.refresh 是函数", typeof inst2.auth.refresh === "function");
+ok("登录方式≥2（oauth+api JWT）", inst2.auth.methods.length >= 2);
+ok("存在 api(JWT 导入) 方式", inst2.auth.methods.some((m) => m.type === "api"));
+
 console.log(`\nRESULT: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
