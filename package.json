@@ -1,7 +1,7 @@
 {
   "name": "magpie-deveco",
-  "version": "0.1.0",
-  "description": "magpie provider plugin: Huawei DevEco Code (GLM) — direct to upstream, no local proxy",
+  "version": "0.1.1",
+  "description": "将本机登录的 DevEco Code 模型（DeepSeek V4.1、GLM-5.3）接入 magpie：直连上游、无需本地代理，掉线自愈，状态页每次刷新读取运行状态、登录有效期与模型清单，支持文字与图片输入。",
   "type": "module",
   "main": "./index.mjs",
   "exports": {
@@ -39,8 +39,8 @@
   "magpie": {
     "name": "DevEco Code",
     "summary": {
-      "en": "Huawei DevEco Code (GLM) provider for magpie — direct to upstream, no local proxy.",
-      "zh": "华为 DevEco Code（GLM）的 magpie 供应商插件，直连上游、无本地代理。"
+      "en": "Connect your locally signed-in DevEco Code models (DeepSeek V4.1, GLM-5.3) to magpie: direct to upstream with no local proxy, self-healing on disconnect, a status page that reads run state, sign-in expiry and the model list on every refresh, with text and image input.",
+      "zh": "将本机登录的 DevEco Code 模型（DeepSeek V4.1、GLM-5.3）接入 magpie：直连上游、无需本地代理，掉线自愈，状态页每次刷新读取运行状态、登录有效期与模型清单，支持文字与图片输入。"
     },
     "icon": "icon.svg",
     "maxConcurrency": 1

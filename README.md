@@ -1,5 +1,7 @@
 # magpie-deveco
 
+将本机登录的 DevEco Code 模型（DeepSeek V4.1、GLM-5.3）接入 magpie：直连上游、无需本地代理，掉线自愈，状态页每次刷新读取运行状态、登录有效期与模型清单，支持文字与图片输入。
+
 华为 **DevEco Code**（GLM）的 **magpie 供应商插件** —— 路线 B：剥掉 vendor 的本地代理，**直连上游**。
 
 基于 `dsh-deveco-connect/vendor/opencode-deveco` 的已验证逻辑移植，保留全部 DevEco 私有怪癖修复，
