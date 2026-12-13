@@ -11,6 +11,17 @@
 - 对外模型：`GLM-5.1-DevEco`、`GLM-5.3-DevEco`（+ 内部视觉回落模型，默认被 blacklist 隐藏）
 - API：`@ai-sdk/openai-compatible` → Chat Completions，上游 `https://cn.devecostudio.huawei.com/sse/codeGenie/maas/v2`
 
+## 功能
+
+- **双登录方式（支持多账号）**：华为账号浏览器 OAuth；或直接粘贴 JWT Token（无头/远程环境）。
+- **自动续期**：保存长效 JWT，access token 到期前自动刷新；401 时也会尝试刷新一次。
+- **动态模型清单**：从 `/codeGenie/modelConfig` 拉取账号实际可用模型、上下文窗口与多模态能力。
+- **协议兼容修正**：`developer→system`、对象 `tool_choice→required`、`max_completion_tokens→max_tokens`（按渠道上限钳制）、`enable_thinking`、非流式切 `/no-stream/chat/completions`、`exitSessionQueue` 释放队列槽。
+- **视觉自动路由**：纯文本模型遇新图自动降级到视觉模型；历史旧图替换为 `[图片]` 占位。
+- **上下文溢出修错**：DevEco 的 `OverLimitRequestBody` 重写标准的 `context_length_exceeded`，让 Agent 自动压缩而非报错（流式与非流式都覆盖）。
+- **用量显示**：`auth.usage` 优先查积分余额，未开通积分的账号回退时/周/月额度窗口。
+- **地区合规**：欧洲时区请求返回 451；仅支持中国大陆实名账号。
+
 ## 快速开始
 
 ```bash
@@ -33,8 +44,11 @@ magpie-deveco-connect/
   index.mjs               # 唯一插件导出 DevEcoProvider(input) → { config, auth, provider }
   icon.svg
   lib/
-    fetch.mjs             # 直连版 authed fetch（Bearer + 怪癖修复 + 队列槽释放 + 会话亲和）
+    fetch.mjs             # 直连版 authed fetch（Bearer + 怪癖修复 + 队列槽释放 + 会话亲和 + 溢出重写 + 时区拦截）
     conversation-key.mjs  # 从 proxy.js 移植的 conversationKey（仅此函数）
+    usage.mjs             # auth.usage 用量查询（积分余额 / 时周月额度）
+    overflow.mjs          # 上下文溢出报错重写（OverLimitRequestBody → context_length_exceeded）
+    region.mjs            # 欧洲时区 451 / 地区与实名文案
     vendor/               # 从 opencode-deveco/dist 原样拷贝的模块
       config.js           #   （仅改 ../package.json → ../../package.json）
       models.js           #   动态模型清单拉取/缓存/回落
