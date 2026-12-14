@@ -29,23 +29,23 @@ ok("default.id 为字符串", typeof mod.default?.id === "string");
 // ---- 3. hooks ----
 const inst = await fn({ client: { auth: { set: async () => {} } } });
 ok("hooks.config", typeof inst.config === "function");
-ok("auth.provider=deveco", inst.auth.provider === "deveco");
+ok("auth.provider=deveco", inst.auth.provider === "deveco-code");
 ok("auth.methods.oauth", inst.auth.methods.some((m) => m.type === "oauth"));
 ok("provider.models 为函数", typeof inst.provider?.models === "function");
 
 // ---- 4. config 注入 ----
 const cfg = {};
 await inst.config(cfg);
-const p = cfg.provider?.deveco;
-ok("注入 deveco", !!p);
+const p = cfg.provider?.["deveco-code"];
+ok("注入 deveco-code", !!p);
 ok("api 指上游", p?.api?.startsWith("https://cn.devecostudio.huawei.com"));
 ok("npm=openai-compatible", p?.npm === "@ai-sdk/openai-compatible");
 ok("含 GLM-5.3-DevEco", !!p?.models?.["GLM-5.3-DevEco"]);
 // 用户已有条目：不覆盖，只合并且补 api
-const cfg2 = { provider: { deveco: { models: { "GLM-5.3": { name: "mine" } } } } };
+const cfg2 = { provider: { "deveco-code": { models: { "GLM-5.3": { name: "mine" } } } } };
 await inst.config(cfg2);
-ok("用户条目保留且补 api", cfg2.provider.deveco.api?.includes("devecostudio"));
-ok("用户模型名胜出", cfg2.provider.deveco.models["GLM-5.3-DevEco"]?.name === "mine");
+ok("用户条目保留且补 api", cfg2.provider["deveco-code"].api?.includes("devecostudio"));
+ok("用户模型名胜出", cfg2.provider["deveco-code"].models["GLM-5.3-DevEco"]?.name === "mine");
 
 // ---- 5. loader.fetch 请求重写 ----
 const { createAuthedFetch } = await import(pathToFileURL(path.join(ROOT, "lib/fetch.mjs")).href);

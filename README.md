@@ -2,7 +2,7 @@
 
 magpie 供应商插件：华为 DevEco Code 的内置模型，用华为账号按 DevEco Code 的方式登录，列出账号自己的模型、对话补全与积分。
 
-- 供应商 id：`deveco`
+- 供应商 id：`deveco-code`
 - 对外模型：`GLM-5.1-DevEco`、`GLM-5.3-DevEco`（+ 内部视觉回落模型，默认隐藏）
 - API：`@ai-sdk/openai-compatible` → Chat Completions
 - 直连上游，无需安装或运行任何本地代理；magpie 本身就是网关
@@ -22,11 +22,11 @@ magpie 供应商插件：华为 DevEco Code 的内置模型，用华为账号按
 
 ```bash
 magpie plugin add magpie-deveco     # 从 npm 安装（或 magpie plugin add <本地文件夹>）
-magpie plugin login deveco          # 完成华为账号登录
-magpie provider test deveco         # 期望：✓ chat …ms
+magpie plugin login deveco-code          # 完成华为账号登录
+magpie provider test deveco-code         # 期望：✓ chat …ms
 ```
 
-装好后把任意 agent 的模型设为 `deveco/GLM-5.3-DevEco` 即可使用。
+装好后把任意 agent 的模型设为 `deveco-code/GLM-5.3-DevEco` 即可使用。
 
 ## 配置项（环境变量）
 
@@ -45,7 +45,7 @@ magpie provider test deveco         # 期望：✓ chat …ms
 
 ## 排错
 
-- **模型不在选择器里**：确认已 `magpie plugin login deveco` 登录，再 `magpie provider test deveco` 检查连通性。
+- **模型不在选择器里**：确认已 `magpie plugin login deveco-code` 登录，再 `magpie provider test deveco-code` 检查连通性。
 - **登录报「仅支持中国区账号」**：需要中国大陆华为账号且已完成实名认证。
-- **请求 401 / 授权过期**：重新执行 `magpie plugin login deveco`。
+- **请求 401 / 授权过期**：重新执行 `magpie plugin login deveco-code`。
 - **欧洲时区 451**：DevEco 仅面向中国大陆，不支持欧洲时区发起请求。
