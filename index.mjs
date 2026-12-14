@@ -105,17 +105,24 @@ function toSuccess(userInfo) {
   };
 }
 
-/** 从用户粘贴的文本里提取 JWT（支持纯 token 或 {jwtToken:...} 的 JSON）。 */
+/**
+ * 从用户粘贴的文本里提取 JWT（支持纯 token 或 {jwtToken:...} 的 JSON）。
+ *
+ * 以 `{` 开头的输入一定按 JSON 解析：解析失败或里面没有 string 类型的
+ * jwtToken / jwt / refresh 时返回 ""，绝不把原文 JSON 回退成 token
+ * （JWT 不会以 `{` 开头），避免 `{"jwtToken":["a.b.c"]}` 这类输入靠
+ * `split(".").length === 3` 蒙混过关。
+ */
 function extractJwt(raw) {
   const t = String(raw ?? "").trim();
   if (!t) return "";
   if (t.startsWith("{")) {
     try {
       const p = JSON.parse(t);
-      const c = p?.jwtToken ?? p?.jwt ?? p?.refresh ?? "";
-      if (typeof c === "string") return c.trim();
+      const c = [p?.jwtToken, p?.jwt, p?.refresh].find((v) => typeof v === "string");
+      return (c ?? "").trim();
     } catch {
-      /* fall through */
+      return "";
     }
   }
   return t;
@@ -150,18 +157,6 @@ export async function DevEcoProvider(input) {
     parseJwt(jwt);
     throw new Error("当前登录服务不支持 JWT 导入");
   };
-
-  const authedFetch = createAuthedFetch({
-    getAuth: async () => {
-      // authed fetch 的 getAuth 由下面的 loader 注入；这里是占位，运行时不走这。
-      return null;
-    },
-    persistAuth,
-    refresh: (jwt) => loginService.refreshToken(jwt),
-    loadJwt: () => tokenStore.load(),
-    fetchImpl,
-    baseUrl: DEVECO_API_BASE,
-  });
 
   return {
     config: async (cfg) => applyConfig(cfg),
@@ -232,6 +227,16 @@ export async function DevEcoProvider(input) {
                       ? "Sorry, only China site accounts are currently supported"
                       : result.error || "Login failed",
                   };
+                }
+                // 未完成实名认证的账号登录后会在首次推理时被上游拒绝；与其
+                // 让人摸不着头脑，不如在登录回调里就明确失败（与 JWT 导入
+                // 及官方包 signedIn 的判据一致）。
+                if (!result.userInfo?.isRealName) {
+                  // login() 在返回前已经把 JWT 写进 tokenStore；这里登录
+                  // 判定失败，必须清掉，否则后续 fetch 会回退到磁盘上的
+                  // JWT 继续使用这个未实名账号。
+                  await loginService.logout();
+                  return { type: "failed", error: REAL_NAME_REQUIRED };
                 }
                 return toSuccess(result.userInfo);
               },

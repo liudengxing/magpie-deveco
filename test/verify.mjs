@@ -128,6 +128,13 @@ ok("正常 sse 行不动", rewriteContextOverflowSseLine('data: {"choices":[]}')
 const regMod = await import(pathToFileURL(path.join(ROOT, "lib/region.mjs")).href);
 ok("Europe/Berlin 判为欧时区", regMod.isEuropeanTimezone("Europe/Berlin"));
 ok("Asia/Shanghai 非欧时区", !regMod.isEuropeanTimezone("Asia/Shanghai"));
+ok("CET 判为欧时区", regMod.isEuropeanTimezone("CET"));
+ok("EET 判为欧时区", regMod.isEuropeanTimezone("EET"));
+ok("WET 判为欧时区", regMod.isEuropeanTimezone("WET"));
+ok("MSK 判为欧时区", regMod.isEuropeanTimezone("MSK"));
+ok("UTC 非欧时区", !regMod.isEuropeanTimezone("UTC"));
+ok("空时区非欧时区", !regMod.isEuropeanTimezone(""));
+ok("null 时区非欧时区", !regMod.isEuropeanTimezone(null));
 // 模拟欧洲时区：临时设 TZ 后 fetch 返回 451
 const fEu = createAuthedFetch({
   getAuth: async () => null,
@@ -149,6 +156,29 @@ ok("auth.usage 是函数", typeof inst2.auth.usage === "function");
 ok("auth.refresh 是函数", typeof inst2.auth.refresh === "function");
 ok("登录方式≥2（oauth+api JWT）", inst2.auth.methods.length >= 2);
 ok("存在 api(JWT 导入) 方式", inst2.auth.methods.some((m) => m.type === "api"));
+
+// ---- 10. 新增：JWT 提取边界（与 DSH 侧 extractJwtToken 判据对齐）----
+const apiMethod = inst2.auth.methods.find((m) => m.type === "api");
+const validateJwt = apiMethod?.prompts?.[0]?.validate ?? (() => "missing prompt");
+ok("JWT 纯 token 通过", validateJwt("aaa.bbb.ccc") === undefined);
+ok("JWT JSON jwtToken 解包", validateJwt(JSON.stringify({ jwtToken: "aaa.bbb.ccc" })) === undefined);
+ok("JWT JSON jwt 解包", validateJwt(JSON.stringify({ jwt: "aaa.bbb.ccc" })) === undefined);
+ok("JWT JSON refresh 解包", validateJwt(JSON.stringify({ refresh: "aaa.bbb.ccc" })) === undefined);
+ok("JWT 前后空白被修整", validateJwt("  aaa.bbb.ccc \n") === undefined);
+ok("JWT 一段被拒", validateJwt("only-one-part") !== undefined);
+ok("JWT 两段被拒", validateJwt("aaa.bbb") !== undefined);
+ok("JWT 四段被拒", validateJwt("a.b.c.d") !== undefined);
+ok("JWT 空串被拒", validateJwt("") !== undefined);
+ok("JWT null 被拒", validateJwt(null) !== undefined);
+ok("JWT 坏 JSON 被拒（不回退原文）", validateJwt("{bad") !== undefined);
+ok("JWT 非 string jwtToken 被拒", validateJwt(JSON.stringify({ jwtToken: 123 })) !== undefined);
+ok("JWT 带点数组 jwtToken 被拒", validateJwt(JSON.stringify({ jwtToken: ["a.b.c"] })) !== undefined);
+ok("JWT 无 jwt 字段 JSON 被拒", validateJwt('{"token":"aaa.bbb.ccc"}') !== undefined);
+const invalidJwt = await apiMethod.authorize({ jwtToken: '{"jwtToken":["a.b.c"]}' });
+ok(
+  "非法 JWT（带点数组）authorize 直接失败",
+  invalidJwt.type === "failed" && invalidJwt.error === "无效的 JWT Token 格式",
+);
 
 console.log(`\nRESULT: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
