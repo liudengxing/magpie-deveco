@@ -124,6 +124,64 @@ const ovLine = rewriteContextOverflowSseLine(
 ok("sse 行重写", ovLine.includes("context_length_exceeded"));
 ok("正常 sse 行不动", rewriteContextOverflowSseLine('data: {"choices":[]}') === 'data: {"choices":[]}');
 
+// ---- 7b. 限流不能被当成上下文溢出 ----
+// 上游的“新建会话太频繁”是 403 + UserSessionLimitExceeded，文案里有
+// "Exceeded"；它必须走限流，而不是 context_length_exceeded。
+const limitPayload = JSON.stringify({
+  error: { type: "UserSessionLimitExceeded", message: "新增会话请求过于频繁，请稍后重试。" },
+});
+ok("限流 payload 不判溢出", !isContextOverflowPayload(limitPayload));
+ok("英文 too many requests 不判溢出", !isContextOverflowPayload('{"error":{"message":"Too many requests"}}'));
+ok("quota limited 不判溢出", !isContextOverflowPayload('{"error":{"message":"quota limited"}}'));
+ok("限流 payload 不会被重写为溢出", rewriteContextOverflowBody(limitPayload) === null);
+ok("真溢出仍判定为溢出", isContextOverflowPayload('{"error":{"message":"OverLimitRequestBody: prompt too long"}}'));
+
+// ---- 7c. 限流归一：403/429 → 429 rate_limit_error ----
+const { normalizeRateLimitResponse } = await import(
+  pathToFileURL(path.join(ROOT, "lib/rate-limit.mjs")).href
+);
+const norm = await normalizeRateLimitResponse(
+  new Response(limitPayload, { status: 403, headers: { "content-type": "application/json" } }),
+);
+ok("限流 403 → 429", norm.status === 429);
+const normBody = await norm.json();
+ok("限流 → rate_limit_error", normBody.error?.type === "rate_limit_error");
+ok("限流 → rate_limit_exceeded", normBody.error?.code === "rate_limit_exceeded");
+ok("限流保留上游原文", normBody.error?.message === "新增会话请求过于频繁，请稍后重试。");
+const normEn = await normalizeRateLimitResponse(
+  new Response('{"error":{"message":"Too many new sessions"}}', { status: 429 }),
+);
+ok("英文限流 429 同样归一", (await normEn.json()).error?.code === "rate_limit_exceeded");
+const normal = await normalizeRateLimitResponse(
+  new Response('{"ok":true}', { status: 200, headers: { "content-type": "application/json" } }),
+);
+ok("正常 200 不受影响", normal.status === 200 && (await normal.text()) === '{"ok":true}');
+const realOverflow = await normalizeRateLimitResponse(
+  new Response('{"error":{"message":"OverLimitRequestBody: too long"}}', { status: 400 }),
+);
+ok("真溢出 400 不被限流归一", realOverflow.status === 400 && !!(await realOverflow.json()).error);
+const other403 = await normalizeRateLimitResponse(
+  new Response('{"error":{"message":"Full inference timed out"}}', { status: 403 }),
+);
+ok("非限流 403 原样透传", other403.status === 403 && !!(await other403.json()).error);
+
+// 端到端：上游 403 限流经 loader.fetch 返回 429。
+const fLimit = createAuthedFetch({
+  getAuth: async () => ({ type: "oauth", access: "TOKEN", expires: Date.now() + 9e6 }),
+  persistAuth: async () => {},
+  refresh: async () => null,
+  loadJwt: async () => null,
+  fetchImpl: async () =>
+    new Response(limitPayload, { status: 403, headers: { "content-type": "application/json" } }),
+  baseUrl: "x",
+});
+const rLimit = await fLimit("https://cn.devecostudio.huawei.com/sse/codeGenie/maas/v2/chat/completions", {
+  method: "POST",
+  body: JSON.stringify({ model: "GLM-5.3-DevEco", messages: [{ role: "user", content: "hi" }] }),
+});
+ok("loader.fetch 把上游会话限流变成 429", rLimit.status === 429);
+ok("loader.fetch 不把限流当 context_length_exceeded", (await rLimit.json()).error?.code === "rate_limit_exceeded");
+
 // ---- 8. 新增：欧洲时区 451 拦截 ----
 const regMod = await import(pathToFileURL(path.join(ROOT, "lib/region.mjs")).href);
 ok("Europe/Berlin 判为欧时区", regMod.isEuropeanTimezone("Europe/Berlin"));

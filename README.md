@@ -15,6 +15,7 @@ magpie 供应商插件：华为 DevEco Code 的内置模型，用华为账号按
 - **协议兼容修正**：`developer→system`、对象 `tool_choice→required`、`max_completion_tokens→max_tokens`（按渠道上限钳制）、`enable_thinking`、非流式自动切 `/no-stream/chat/completions`、每轮结束释放上游队列槽。
 - **视觉自动路由**：纯文本模型收到图片时自动降级到视觉模型；历史消息里的旧图替换为 `[图片]` 占位。
 - **上下文溢出修错**：把上游的溢出报错重写为标准的 `context_length_exceeded`，让 Agent 自动压缩上下文而非直接报错（流式与非流式都覆盖）。
+- **限流归一**：上游用 `403 UserSessionLimitExceeded` 表示「新建会话过于频繁」时，归一为标准 `429 rate_limit_error`，Agent 按限流退避；这类错误不会被误判成上下文溢出。
 - **用量显示**：优先展示积分余额，未开通积分的账号回退展示时 / 周 / 月额度。
 - **地区合规**：仅支持中国大陆实名账号；欧洲时区请求返回 451。
 
